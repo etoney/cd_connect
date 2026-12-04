@@ -50,6 +50,69 @@ class CDC_Settings {
 		if ( '' === self::get( 'locked_host' ) ) {
 			self::update( array( 'locked_host' => self::current_host() ) );
 		}
+		self::fix_htaccess();
+		update_option( 'cdc_version', CDC_VERSION, false );
+	}
+
+	/** Runs once after the plugin is updated in place (activation hooks don't fire then). */
+	public static function maybe_upgrade() {
+		if ( get_option( 'cdc_version' ) !== CDC_VERSION ) {
+			self::activate();
+		}
+	}
+
+	const HTACCESS_MARKER = 'CD Connect';
+
+	/**
+	 * Many Apache + PHP-FPM/CGI hosts drop the Authorization header before PHP sees it,
+	 * so Claude's token never arrives. Put a small block at the top of .htaccess that
+	 * passes it through. Safe on hosts that don't need it; only touches Apache configs.
+	 *
+	 * @return true|WP_Error
+	 */
+	public static function fix_htaccess() {
+		$server = isset( $_SERVER['SERVER_SOFTWARE'] ) ? strtolower( (string) $_SERVER['SERVER_SOFTWARE'] ) : ''; // phpcs:ignore
+		$file   = trailingslashit( ABSPATH ) . '.htaccess';
+		if ( '' !== $server && false === strpos( $server, 'apache' ) && false === strpos( $server, 'litespeed' ) && ! file_exists( $file ) ) {
+			return new WP_Error( 'not_apache', 'This server does not use .htaccess; ask the host to pass the Authorization header to PHP.' );
+		}
+		$current = file_exists( $file ) ? (string) file_get_contents( $file ) : ''; // phpcs:ignore
+		if ( false !== strpos( $current, '# BEGIN ' . self::HTACCESS_MARKER ) ) {
+			return true;
+		}
+		if ( file_exists( $file ) ? ! is_writable( $file ) : ! is_writable( ABSPATH ) ) { // phpcs:ignore
+			return new WP_Error( 'not_writable', '.htaccess is not writable. Add the lines from the CD Connect README by hand.' );
+		}
+		if ( '' !== $current ) {
+			@copy( $file, $file . '.cdc-backup' ); // phpcs:ignore
+		}
+		$block = "# BEGIN " . self::HTACCESS_MARKER . "\n"
+			. "# Pass the Authorization header to PHP so Claude's sign-in token reaches WordPress.\n"
+			. "<IfModule mod_setenvif.c>\n"
+			. "SetEnvIf Authorization \"(.+)\" HTTP_AUTHORIZATION=$1\n"
+			. "</IfModule>\n"
+			. "<IfModule mod_rewrite.c>\n"
+			. "RewriteEngine On\n"
+			. "RewriteCond %{HTTP:Authorization} .\n"
+			. "RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]\n"
+			. "</IfModule>\n"
+			. "# END " . self::HTACCESS_MARKER . "\n\n";
+		if ( false === file_put_contents( $file, $block . $current, LOCK_EX ) ) { // phpcs:ignore
+			return new WP_Error( 'write_failed', 'Could not write .htaccess.' );
+		}
+		return true;
+	}
+
+	public static function remove_htaccess_block() {
+		$file = trailingslashit( ABSPATH ) . '.htaccess';
+		if ( ! file_exists( $file ) || ! is_writable( $file ) ) { // phpcs:ignore
+			return;
+		}
+		$current = (string) file_get_contents( $file ); // phpcs:ignore
+		$cleaned = preg_replace( '/# BEGIN ' . preg_quote( self::HTACCESS_MARKER, '/' ) . '.*?# END ' . preg_quote( self::HTACCESS_MARKER, '/' ) . "\n*/s", '', $current );
+		if ( $cleaned !== $current ) {
+			file_put_contents( $file, $cleaned, LOCK_EX ); // phpcs:ignore
+		}
 	}
 
 	public static function current_host() {

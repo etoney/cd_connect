@@ -42,7 +42,8 @@ class CDC_Admin {
 			$body = json_decode( wp_remote_retrieve_body( $r ), true );
 			$checks['Authorization header'] = ! empty( $body['received'] )
 				? array( true, 'Reaches WordPress' )
-				: array( false, 'Your server strips the Authorization header, so Claude\'s token never arrives. Add this to .htaccess above the WordPress block: SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1' );
+				: array( false, 'Your server strips the Authorization header, so Claude\'s token never arrives. Use the button below to fix it. If it still fails afterwards, ask your host to pass the Authorization header to PHP (for Apache: CGIPassAuth On).' );
+			$GLOBALS['cdc_auth_header_missing'] = empty( $body['received'] );
 		}
 
 		$r = wp_remote_get( home_url( '/.well-known/oauth-protected-resource' ), array( 'timeout' => 10 ) );
@@ -101,6 +102,9 @@ class CDC_Admin {
 				<tr><td style="width:200px"><?php echo esc_html( $label ); ?></td><td><?php echo true === $row[0] ? '✅' : ( false === $row[0] ? '❌' : '⚠️' ); ?> <?php echo esc_html( $row[1] ); ?></td></tr>
 			<?php endforeach; ?>
 			</tbody></table>
+			<?php if ( ! empty( $GLOBALS['cdc_auth_header_missing'] ) ) : ?>
+				<p><?php echo $form( 'fix_htaccess', '<button class="button button-primary">Fix the Authorization header automatically</button> <span class="description">Adds a small block to the top of .htaccess (a copy is saved as .htaccess.cdc-backup).</span>' ); // phpcs:ignore ?></p>
+			<?php endif; ?>
 			<?php if ( ! CDC_Settings::host_ok() ) : ?>
 				<p><?php echo $form( 'relock', '<button class="button button-primary">Lock to ' . esc_html( CDC_Settings::current_host() ) . '</button>', 'Only do this if this site really moved to the new domain. Continue?' ); // phpcs:ignore ?></p>
 			<?php endif; ?>
@@ -209,6 +213,12 @@ class CDC_Admin {
 				$label = sanitize_text_field( wp_unslash( $_POST['label'] ?? '' ) );
 				$token = CDC_Store::issue_personal( get_current_user_id(), '' !== $label ? $label : 'Personal token' );
 				set_transient( 'cdc_new_token_' . get_current_user_id(), $token, 120 );
+				break;
+			case 'fix_htaccess':
+				$fixed = CDC_Settings::fix_htaccess();
+				if ( is_wp_error( $fixed ) ) {
+					wp_die( esc_html( $fixed->get_error_message() ), 'CD Connect', array( 'back_link' => true ) );
+				}
 				break;
 			case 'relock':
 				CDC_Settings::update( array( 'locked_host' => CDC_Settings::current_host() ) );

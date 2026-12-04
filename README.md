@@ -20,7 +20,7 @@ Claude ──HTTPS + bearer token──▶ /wp-json/cd-connect/v1/mcp ──▶ 
 
 ## Install
 
-1. Download `cd-connect-0.1.0.zip` (or run `./bin/build-zip.sh` to build it into `dist/`).
+1. Download `cd-connect-0.1.1.zip` (or run `./bin/build-zip.sh` to build it into `dist/`).
 2. In WordPress: **Plugins > Add New > Upload Plugin**, choose the zip, then **Activate**.
 3. Open **Settings > CD Connect** and check the **Health** table is all green.
 
@@ -65,10 +65,7 @@ Or create a personal token in Settings > CD Connect and add `--header "Authoriza
 
 ## Troubleshooting
 
-- **Claude says it can't connect / 401 after approving.** Your host may strip the `Authorization` header. The Health table tells you. On Apache add this above the WordPress block in `.htaccess`:
-  ```
-  SetEnvIf Authorization "(.*)" HTTP_AUTHORIZATION=$1
-  ```
+- **Claude says it can't connect / 401 after approving.** Your host strips the `Authorization` header, so the token never reaches WordPress. Since 0.1.1 the plugin adds a small `# BEGIN CD Connect` block to the top of `.htaccess` on activation or update (backup saved as `.htaccess.cdc-backup`, removed again on deactivation), and the Health table has a button to add it. If the check still fails after that, ask your host to pass the Authorization header to PHP (`CGIPassAuth On` on Apache).
 - **404 on the connector URL.** Turn on pretty permalinks (Settings > Permalinks, anything but "Plain"), and check that no security plugin (Wordfence, iThemes/Solid Security, "Disable REST API") or Cloudflare rule blocks `/wp-json/` for logged-out visitors. A blocked REST API is the most likely reason the earlier Novamira connector returned 404.
 - **`run_wp_cli` says unavailable.** Many shared hosts don't allow PHP to start processes or don't have WP-CLI. Everything else still works through `rest_write`. If WP-CLI is installed somewhere unusual, set its path in settings.
 - **Draft preview looks different from live on a block theme.** Templates customized in the Site Editor are stored in the database per theme, so the draft shows the theme files without those edits.
